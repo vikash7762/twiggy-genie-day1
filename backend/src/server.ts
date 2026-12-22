@@ -2,7 +2,8 @@ import express, { type ErrorRequestHandler } from "express";
 import { z } from "zod";
 import { checkPassword, hashPassword, newToken, requireUser, sha256 } from "./auth.js";
 import { db } from "./db.js";
-import { search, searchSchema } from "./search.js";
+import { AppError, addItemSchema, addToCart, cancelOrder, clearCart, getMenu, listOrders, placeOrder, previewOrder, trackOrder, viewCart } from "./commerce.js";
+import { search, searchRestaurants, searchSchema } from "./search.js";
 import { createUser, location, profileSchema } from "./users.js";
 
 const app = express();
@@ -56,7 +57,34 @@ app.get("/api/search", requireUser, async (req, res) => {
   res.json(await search(res.locals.user, searchSchema.parse(req.query)));
 });
 
+app.get("/api/restaurants", requireUser, async (req, res) => {
+  res.json(await searchRestaurants(res.locals.user, searchSchema.parse(req.query)));
+});
+app.get("/api/restaurants/:id/menu", requireUser, async (req, res) => {
+  res.json(await getMenu(res.locals.user, String(req.params.id)));
+});
+
+app.get("/api/cart", requireUser, async (_req, res) => void res.json(await viewCart(res.locals.user)));
+app.delete("/api/cart", requireUser, async (_req, res) => void res.json(await clearCart(res.locals.user)));
+app.post("/api/cart/items", requireUser, async (req, res) => {
+  res.json(await addToCart(res.locals.user, addItemSchema.parse(req.body)));
+});
+
+const previewSchema = z.object({ exclude_allergens: z.array(z.string()).default([]) });
+const placeSchema = z.object({ confirmation_id: z.string().uuid(), acknowledge_high_value: z.boolean().default(false) });
+app.post("/api/orders/preview", requireUser, async (req, res) => {
+  res.json(await previewOrder(res.locals.user, previewSchema.parse(req.body ?? {}).exclude_allergens));
+});
+app.post("/api/orders", requireUser, async (req, res) => {
+  const p = placeSchema.parse(req.body);
+  res.status(201).json(await placeOrder(res.locals.user, p.confirmation_id, p.acknowledge_high_value));
+});
+app.get("/api/orders", requireUser, async (_req, res) => void res.json(await listOrders(res.locals.user)));
+app.get("/api/orders/:id", requireUser, async (req, res) => void res.json(await trackOrder(res.locals.user, String(req.params.id))));
+app.post("/api/orders/:id/cancel", requireUser, async (req, res) => void res.json(await cancelOrder(res.locals.user, String(req.params.id))));
+
 const onError: ErrorRequestHandler = (err, _req, res, _next) => {
+  if (err instanceof AppError) return void res.status(err.status).json({ error: err.code, message: err.message });
   if (err instanceof z.ZodError) return void res.status(400).json({ error: err.issues });
   if (err.code === "23505") return void res.status(409).json({ error: "Email already registered" });
   if (err.status < 500) return void res.status(err.status).json({ error: err.message });
