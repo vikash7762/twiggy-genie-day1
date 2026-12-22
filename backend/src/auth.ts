@@ -26,7 +26,7 @@ export const requireUser: RequestHandler = async (req, res, next) => {
         [sha256(token)],
       )
     : { rows: [] };
-  if (!rows[0]) return void res.status(401).json({ error: "Invalid or missing token" });
+  if (!rows[0]) return void res.status(401).set("WWW-Authenticate", "Bearer").json({ error: "Invalid or missing token" });
   res.locals.user = rows[0];
   next();
 };

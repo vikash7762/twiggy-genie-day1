@@ -1,5 +1,7 @@
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import express, { type ErrorRequestHandler } from "express";
 import { z } from "zod";
+import { buildMcpServer } from "./mcp.js";
 import { checkPassword, hashPassword, newToken, requireUser, sha256 } from "./auth.js";
 import { db } from "./db.js";
 import { AppError, addItemSchema, addToCart, cancelOrder, clearCart, getMenu, listOrders, placeOrder, previewOrder, trackOrder, viewCart } from "./commerce.js";
@@ -82,6 +84,18 @@ app.post("/api/orders", requireUser, async (req, res) => {
 app.get("/api/orders", requireUser, async (_req, res) => void res.json(await listOrders(res.locals.user)));
 app.get("/api/orders/:id", requireUser, async (req, res) => void res.json(await trackOrder(res.locals.user, String(req.params.id))));
 app.post("/api/orders/:id/cancel", requireUser, async (req, res) => void res.json(await cancelOrder(res.locals.user, String(req.params.id))));
+
+// MCP over Streamable HTTP, stateless: every request gets its own server bound to the bearer token's user.
+app.post("/mcp", requireUser, async (req, res) => {
+  const server = buildMcpServer(res.locals.user);
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  res.on("close", () => void transport.close().then(() => server.close()));
+  await server.connect(transport);
+  await transport.handleRequest(req, res, req.body);
+});
+app.all("/mcp", (_req, res) => {
+  res.status(405).set("Allow", "POST").json({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed" }, id: null });
+});
 
 const onError: ErrorRequestHandler = (err, _req, res, _next) => {
   if (err instanceof AppError) return void res.status(err.status).json({ error: err.code, message: err.message });
