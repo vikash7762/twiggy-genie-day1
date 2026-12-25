@@ -66,7 +66,7 @@ export async function searchRestaurants(user: User, f: Filters) {
     g.eta_minutes = Math.min(g.eta_minutes, d.eta_minutes);
     g.matching_dishes++;
     if (g.top_dishes.length < 3)
-      g.top_dishes.push({ dish_id: d.dish_id, name: d.name, price: d.price, spice_level: d.spice_level });
+      g.top_dishes.push({ dish_id: d.dish_id, name: d.name, price: d.price, spice_level: d.spice_level, eta_minutes: d.eta_minutes });
     groups.set(d.restaurant_id, g);
   }
   const all = [...groups.values()].sort((a, b) => b.rating - a.rating || a.eta_minutes - b.eta_minutes);

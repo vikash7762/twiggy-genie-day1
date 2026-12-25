@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db } from "./db.js";
 import { etaMinutes, isOpen } from "./delivery.js";
 import { orderStatus, schedule } from "./lifecycle.js";
-import { ALLERGENS, dietAllows, isSafe, type Diet } from "./policy.js";
+import { ALLERGENS, HIGH_VALUE, dietAllows, isSafe, type Diet } from "./policy.js";
 
 export class AppError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -11,7 +11,7 @@ export class AppError extends Error {
   }
 }
 
-export const HIGH_VALUE = 2000; // totals above this need an explicit second confirmation
+export { HIGH_VALUE };
 export type CommerceUser = {
   id: number; diet: Diet; allergens: string[]; city: string; address: string | null;
   lat: number; lng: number; budget: number;

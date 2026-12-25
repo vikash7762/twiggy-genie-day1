@@ -31,7 +31,7 @@ const searchOut = z.object({
   results: z.array(z.object({
     restaurant_id: z.string(), restaurant: z.string(), cuisine: z.string(), rating: z.number(),
     eta_minutes: z.number(), matching_dishes: z.number(),
-    top_dishes: z.array(z.object({ dish_id: z.string(), name: z.string(), price: z.number(), spice_level: z.number() })),
+    top_dishes: z.array(z.object({ dish_id: z.string(), name: z.string(), price: z.number(), spice_level: z.number(), eta_minutes: z.number() })),
   })),
 });
 const menuOut = z.object({
@@ -47,8 +47,8 @@ const previewOut = z.object({
 });
 
 // ---------- helpers ----------
-const allergenList = z.array(z.enum(ALLERGENS)).default([])
-  .describe("Allergens the person mentioned in this conversation. Added on top of their saved profile, never replaces it.");
+const allergenList = z.array(z.enum(ALLERGENS)).nullish()
+  .describe("Allergies mentioned in this chat, added to the saved profile");
 
 async function run(fn: () => Promise<unknown>) {
   try {
@@ -72,29 +72,29 @@ export function buildMcpServer(u: CommerceUser) {
   s.registerTool("search_restaurants", {
     title: "Search restaurants",
     description:
-      "Find open restaurants in the person's city that have dishes matching the filters. Dishes that break the person's diet or allergies are never returned. Delivery ETA = prep time + travel time.",
+      "Find open restaurants in the person's city with dishes matching the filters. Unsafe dishes are never returned. Each dish has its own delivery ETA.",
     inputSchema: {
-      query: z.string().optional().describe("Dish or restaurant name, e.g. 'biryani'"),
-      cuisine: z.string().optional(),
-      veg_only: z.boolean().optional(),
-      max_price: z.number().optional().describe("Max price per dish in ₹"),
-      min_rating: z.number().optional(),
-      max_eta_minutes: z.number().optional(),
-      min_spice_level: z.number().min(0).max(5).optional().describe("0 = mild, 5 = very spicy"),
+      query: z.string().nullish().describe("A dish or restaurant NAME only, e.g. 'biryani'. Never adjectives like spicy or cheap: use min_spice_level / max_price"),
+      cuisine: z.string().nullish(),
+      veg_only: z.boolean().nullish(),
+      max_price: z.number().nullish().describe("Max price per dish in ₹"),
+      min_rating: z.number().nullish(),
+      max_eta_minutes: z.number().nullish(),
+      min_spice_level: z.number().min(0).max(5).nullish().describe("0 = mild, 5 = very spicy"),
       exclude_allergens: allergenList,
-      limit: z.number().int().min(1).max(20).default(8),
+      limit: z.number().int().min(1).max(20).nullish().describe("Default 8"),
     },
     outputSchema: searchOut.shape,
     annotations: { title: "Search restaurants", ...read },
   }, (a) => run(() => searchRestaurants(u, searchSchema.parse({
-    q: a.query, cuisine: a.cuisine, veg: a.veg_only ? "true" : undefined, max_price: a.max_price,
-    min_rating: a.min_rating, max_eta: a.max_eta_minutes, min_spice: a.min_spice_level,
-    exclude_allergens: a.exclude_allergens.join(","), limit: a.limit,
+    q: a.query ?? undefined, cuisine: a.cuisine ?? undefined, veg: a.veg_only ? "true" : undefined, max_price: a.max_price ?? undefined,
+    min_rating: a.min_rating ?? undefined, max_eta: a.max_eta_minutes ?? undefined, min_spice: a.min_spice_level ?? undefined,
+    exclude_allergens: (a.exclude_allergens ?? []).join(","), limit: a.limit ?? 8,
   }))));
 
   s.registerTool("get_menu", {
     title: "Get menu",
-    description: "Menu of one restaurant, already filtered to what this person may eat.",
+    description: "Menu of one restaurant, filtered to what this person may eat.",
     inputSchema: { restaurant_id: z.string() },
     outputSchema: menuOut.shape,
     annotations: { title: "Get menu", ...read },
@@ -103,16 +103,16 @@ export function buildMcpServer(u: CommerceUser) {
   s.registerTool("add_to_cart", {
     title: "Add to cart",
     description:
-      "Add a dish, or change its quantity with mode='set' (qty 0 removes it). One restaurant per cart. Refused if the dish breaks the person's diet or allergies or the restaurant is closed.",
+      "Add a dish, or mode='set' to change its quantity (0 removes it). One restaurant per cart.",
     inputSchema: {
       dish_id: z.string(),
-      qty: z.number().int().min(0).max(50).default(1),
-      mode: z.enum(["add", "set"]).default("add"),
+      qty: z.number().int().min(0).max(50).nullish().describe("Default 1"),
+      mode: z.enum(["add", "set"]).nullish().describe("Default add"),
       exclude_allergens: allergenList,
     },
     outputSchema: cart.shape,
     annotations: { title: "Add to cart", ...write },
-  }, (a) => run(() => addToCart(u, a)));
+  }, (a) => run(() => addToCart(u, { dish_id: a.dish_id, qty: a.qty ?? 1, mode: a.mode ?? "add", exclude_allergens: a.exclude_allergens ?? [] })));
 
   s.registerTool("view_cart", {
     title: "View cart",
@@ -125,31 +125,31 @@ export function buildMcpServer(u: CommerceUser) {
   s.registerTool("preview_order", {
     title: "Preview order",
     description:
-      "Validate the cart and return the final summary plus a confirmation_id valid for a few minutes. Show the summary to the person and wait for their explicit yes. Nothing is ordered yet.",
+      "Check the cart and return the summary plus a confirmation_id (valid a few minutes). Show it and wait for the person's yes. Orders nothing.",
     inputSchema: { exclude_allergens: allergenList },
     outputSchema: previewOut.shape,
     annotations: { title: "Preview order", ...write },
-  }, (a) => run(() => previewOrder(u, a.exclude_allergens)));
+  }, (a) => run(() => previewOrder(u, a.exclude_allergens ?? [])));
 
   s.registerTool("place_order", {
     title: "Place order",
     description:
-      "Place the order. Only call after the person said yes to the previewed cart. Requires the confirmation_id from preview_order; it is single use, expires, and is void if the cart changed. For totals above ₹2,000 ask again and then pass acknowledge_high_value=true.",
+      "Place the order, only after the person said yes to the previewed cart. Needs the confirmation_id from preview_order (single use, expires, void if the cart changed). Above ₹2,000 ask again first.",
     inputSchema: {
       confirmation_id: z.string().uuid(),
-      acknowledge_high_value: z.boolean().default(false),
+      acknowledge_high_value: z.boolean().nullish(),
     },
     outputSchema: order.shape,
     annotations: { title: "Place order", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  }, (a) => run(() => placeOrder(u, a.confirmation_id, a.acknowledge_high_value)));
+  }, (a) => run(() => placeOrder(u, a.confirmation_id, a.acknowledge_high_value ?? false)));
 
   s.registerTool("track_order", {
     title: "Track order",
     description: "Status, ETA and history of an order. Without order_id, the latest order.",
-    inputSchema: { order_id: z.number().int().optional() },
+    inputSchema: { order_id: z.number().int().nullish() },
     outputSchema: order.shape,
     annotations: { title: "Track order", ...read },
-  }, (a) => run(() => trackOrder(u, a.order_id === undefined ? "latest" : String(a.order_id))));
+  }, (a) => run(() => trackOrder(u, a.order_id == null ? "latest" : String(a.order_id))));
 
   s.registerTool("cancel_order", {
     title: "Cancel order",

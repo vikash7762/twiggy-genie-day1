@@ -15,3 +15,4 @@ export function dietAllows(diet: Diet, dish: DishFacts): boolean {
 export function isSafe(dish: DishFacts, diet: Diet, allergens: string[]): boolean {
   return dietAllows(diet, dish) && !dish.allergens.some((a) => allergens.includes(a));
 }
+export const HIGH_VALUE = 2000; // totals above this need an explicit second confirmation

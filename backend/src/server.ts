@@ -1,6 +1,7 @@
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import express, { type ErrorRequestHandler } from "express";
 import { z } from "zod";
+import { runGenie } from "./genie/agent.js";
 import { buildMcpServer } from "./mcp.js";
 import { checkPassword, hashPassword, newToken, requireUser, sha256 } from "./auth.js";
 import { db } from "./db.js";
@@ -9,6 +10,12 @@ import { search, searchRestaurants, searchSchema } from "./search.js";
 import { createUser, location, profileSchema } from "./users.js";
 
 const app = express();
+// The Genie web app runs on another origin and sends a bearer token (no cookies), so any origin may call the API.
+app.use((req, res, next) => {
+  res.set({ "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS" });
+  if (req.method === "OPTIONS") return void res.sendStatus(204);
+  next();
+});
 app.use(express.json());
 
 const credentials = z.object({ email: z.string().email().toLowerCase(), password: z.string().min(8) });
@@ -95,6 +102,24 @@ app.post("/mcp", requireUser, async (req, res) => {
 });
 app.all("/mcp", (_req, res) => {
   res.status(405).set("Allow", "POST").json({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed" }, id: null });
+});
+
+// Genie: streaming chat. The client keeps the history and sends it back with each message.
+const chatSchema = z.object({
+  messages: z.array(z.object({ role: z.enum(["user", "assistant", "tool"]), content: z.any() }).passthrough()).min(1).max(200),
+});
+app.post("/api/genie/chat", requireUser, async (req, res) => {
+  const { messages } = chatSchema.parse(req.body);
+  if (messages[messages.length - 1].role !== "user") throw new AppError(400, "bad_input", "The last message must be from the person");
+  res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" }).flushHeaders();
+  const emit = (e: unknown) => void res.write(`data: ${JSON.stringify(e)}\n\n`);
+  try {
+    await runGenie({ token: req.headers.authorization!.slice(7), user: res.locals.user, messages: messages as any, emit });
+  } catch (e) {
+    console.error(e);
+    emit({ type: "error", message: "Genie is unavailable right now. Please try again.", detail: String((e as any)?.message ?? e).slice(0, 400) });
+  }
+  res.end();
 });
 
 const onError: ErrorRequestHandler = (err, _req, res, _next) => {

@@ -3,7 +3,7 @@
 Order food from any MCP-capable AI assistant, or from Genie, Twiggy's own chat.
 
 - `backend/` Commerce API + MCP server (Node, Express, Postgres)
-- `web/` Genie chat app (coming)
+- `web/` Genie chat app (Next.js)
 - `data/` the 120 restaurants, 3,000 dishes and 40 sample intents
 - `evals/` eval script (coming)
 
@@ -16,6 +16,16 @@ Order food from any MCP-capable AI assistant, or from Genie, Twiggy's own chat.
     npm run dev              # http://localhost:4000/health
 
 Tests (server must be running in another terminal): `npm test` for unit tests, `npm run test:api` for API and MCP tests.
+
+## Run the Genie web app
+
+    cd web
+    npm install
+    cp .env.example .env.local     # NEXT_PUBLIC_API_URL = where the backend runs
+    npm run dev                    # http://localhost:3000
+
+Sign up (diet, city, allergies, budget), then chat. The tool calls Genie makes appear above each reply,
+the cart on the right updates live, and a placed order shows its status moving from PLACED to DELIVERED.
 
 ## Get a test token
 
@@ -35,6 +45,23 @@ add the Authorization header above.
 
 Tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
 All have typed input and output schemas. Errors come back as `{"error": "<code>", "message": "..."}` with `isError: true`.
+
+## Genie (the agent)
+
+`POST /api/genie/chat` streams server-sent events (`text`, `tool_call`, `tool_result`, `cart`, `order`, `error`, `done`).
+The agent talks to the same `/mcp` tools as any other client, using the person's own token. The client keeps the history:
+send all earlier messages plus the new one, and append the `messages` from the `done` event afterwards.
+
+Set the keys in `backend/.env` (`GEMINI_API_KEY`, optionally `GROQ_API_KEY` or `OPENROUTER_API_KEY`). `npm run models` lists what the keys can use.
+Put the models in `LLM_MODELS`, best first, e.g. `google:gemini-3.5-flash,groq:llama-3.3-70b-versatile` (`openrouter:` also works).
+If one is overloaded (503) or silent for 25 s, Genie moves to the next, and skips the failed one for 2 minutes. `npm run check` tests each model.
+Optional: `GEMINI_THINKING=low` (or `minimal`) trades some reasoning for speed on newer Gemini models.
+Try it in a terminal: `npm run chat -- veg Bengaluru peanut`.
+
+What the code (not the prompt) enforces in Genie, in `src/genie/guards.ts`:
+- `place_order` runs only if the confirmation id belongs to a preview shown in an earlier turn AND the person's latest message is a plain yes ("yes", "haan", "kar do"). "yes but make it two" is not a yes.
+- Totals above ₹2,000 need two separate yes messages; the model cannot set the acknowledgement itself.
+- Allergies the person mentions in chat are added to every search, add and preview call, whatever the model passes.
 
 ## Rules enforced in code
 

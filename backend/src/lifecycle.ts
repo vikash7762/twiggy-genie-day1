@@ -10,12 +10,13 @@ type OrderRow = { age_seconds: number | string; eta_minutes: number; items: { pr
 export function schedule(o: Pick<OrderRow, "eta_minutes" | "items">): [string, number][] {
   const prep = Math.max(...o.items.map((i) => i.prep_minutes));
   const sec = (simMinutes: number) => (simMinutes * 60) / speed();
+  const outForDelivery = Math.max(2, Math.min(prep, o.eta_minutes - 1));
   return [
     ["PLACED", 0],
     ["ACCEPTED", sec(1)],
     ["PREPARING", sec(2)],
-    ["OUT_FOR_DELIVERY", sec(2 + prep)],
-    ["DELIVERED", sec(o.eta_minutes + 2)],
+    ["OUT_FOR_DELIVERY", sec(outForDelivery)],
+    ["DELIVERED", sec(Math.max(o.eta_minutes, outForDelivery + 1))], // arrives exactly when the ETA promised
   ];
 }
 

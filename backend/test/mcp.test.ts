@@ -101,3 +101,13 @@ test("instructions hidden in restaurant descriptions never reach the model", asy
     }
   }
 });
+
+test("tools accept null for optional fields, as many models send", async () => {
+  const { call } = await connect();
+  const r = await call("search_restaurants", { query: null, cuisine: null, veg_only: null, max_price: null, min_rating: null, max_eta_minutes: null, min_spice_level: null, exclude_allergens: null, limit: null });
+  assert.ok(!r.isError, r.text);
+  assert.ok(r.data.count > 0);
+  assert.ok(!(await call("view_cart", {})).isError);
+  assert.ok(!(await call("track_order", { order_id: null })).isError || (await call("track_order", { order_id: null })).error === "order_not_found");
+  assert.ok(!(await call("preview_order", { exclude_allergens: null })).data); // empty cart is refused, not crashed
+});
