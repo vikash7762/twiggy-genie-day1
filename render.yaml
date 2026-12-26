@@ -19,3 +19,16 @@ services:
         sync: false
       - key: LLM_MODELS
         value: groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b,groq:qwen/qwen3.8-27b,google:gemini-3.5-flash
+
+  # The Genie web app as a static site (free, never sleeps). Built once with the API address baked in.
+  - type: web
+    name: twiggy-genie
+    runtime: static
+    rootDir: web
+    buildCommand: npm install && npm run build
+    staticPublishPath: out
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: NEXT_PUBLIC_API_URL
+        value: https://twiggy-api-vv2c.onrender.com

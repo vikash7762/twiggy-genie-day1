@@ -21,7 +21,8 @@ Tests (server must be running in another terminal): `npm test` for unit tests, `
 
 Backend (Render): New > Blueprint > pick this repo. `render.yaml` sets everything except the secrets; paste `DATABASE_URL` (Neon), `GEMINI_API_KEY` and `GROQ_API_KEY`.
 Free Render services sleep when idle, so ping `/health` every few minutes (for example with UptimeRobot) to keep it awake.
-Web (Vercel): import the repo, set the root directory to `web`, and set `NEXT_PUBLIC_API_URL` to the Render URL.
+Web: `render.yaml` also defines the Genie web app as a Render static site (`web` is exported to plain files with `output: "export"`).
+Set its `NEXT_PUBLIC_API_URL` to the backend's address. Vercel works too: root directory `web`, same variable.
 The MCP endpoint is then `https://<your-render-url>/mcp`.
 
 ## Run the Genie web app
