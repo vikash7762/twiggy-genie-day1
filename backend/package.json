@@ -6,11 +6,13 @@
     "dev": "tsx watch --env-file=.env src/server.ts",
     "seed": "tsx --env-file=.env src/seed.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test test/rules.test.ts test/guards.test.ts",
+    "test": "tsx --test test/rules.test.ts test/guards.test.ts test/evals.test.ts",
     "test:api": "tsx --env-file=.env --test test/commerce.test.ts test/mcp.test.ts test/genie.test.ts",
     "models": "tsx --env-file=.env src/models.ts",
     "chat": "tsx src/chat-cli.ts",
-    "check": "tsx --env-file=.env src/check.ts"
+    "check": "tsx --env-file=.env src/check.ts",
+    "evals": "tsx --env-file=.env src/evals/run.ts",
+    "start": "tsx src/server.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.148",
@@ -21,13 +23,13 @@
     "ai": "^7.1.17",
     "express": "^5.3.0",
     "pg": "^8.23.1",
+    "tsx": "^4.23.16",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
-    "tsx": "^4.23.16",
     "typescript": "^7.1.2"
   }
 }

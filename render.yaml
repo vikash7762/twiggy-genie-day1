@@ -1,0 +1,21 @@
+# One-click backend deploy on Render: New > Blueprint > pick this repo, then fill in the secrets it asks for.
+services:
+  - type: web
+    name: twiggy-api
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: DATABASE_URL # your Neon connection string
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: LLM_MODELS
+        value: groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b,groq:qwen/qwen3.8-27b,google:gemini-3.5-flash

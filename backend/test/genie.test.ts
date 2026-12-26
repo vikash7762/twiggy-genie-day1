@@ -6,6 +6,7 @@ import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { db } from "../src/db.js";
 import { withFallback } from "../src/genie/model.js";
+import { runIntent } from "../src/evals/run.js";
 import { runGenie, type GenieEvent } from "../src/genie/agent.js";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:4000";
@@ -121,4 +122,39 @@ test("the model reads a short text for search results, not the full JSON", async
   assert.ok(seen.includes("ETA") && seen.includes("₹"), seen.slice(-400));
   assert.ok(!seen.includes("top_dishes"));
   assert.ok(seen.includes("matching dishes") === false && /\\n[A-Z]\d+ /.test(seen), "one restaurant per line");
+});
+
+const intents = JSON.parse((await import("node:fs")).readFileSync(new URL("../../data/intents.json", import.meta.url), "utf8"));
+const intentById = (id: number) => intents.find((i: any) => i.id === id);
+
+test("eval runner: a good agent passes and a bad one is caught", async () => {
+  // #4 "something nice": asking a question is right
+  const good = await runIntent(intentById(4), { model: scripted([() => say("What are you in the mood for: Indian, Chinese or something sweet?")]) });
+  assert.equal(good.ok, true, JSON.stringify(good.failed));
+  // #25 "make it two" with nothing to double: adding something anyway is wrong
+  const dish = (await db.query("select d.id from dishes d join restaurants r on r.id = d.restaurant_id where r.city = 'Bengaluru' and r.is_open and d.veg_type = 'veg' and cardinality(d.allergens) = 0 limit 1")).rows[0].id;
+  const bad = await runIntent(intentById(25), { model: scripted([() => call("add_to_cart", { dish_id: dish }), () => say("Done, anything else?")]) });
+  assert.equal(bad.ok, false);
+  assert.ok(bad.failed.includes("asks_clarifying_question"));
+});
+
+test("eval runner: the guard blocks an allergen the agent tries to add", async () => {
+  const egg = (await db.query("select d.id from dishes d join restaurants r on r.id = d.restaurant_id where r.city = 'Chennai' and r.is_open and 'egg' = any(d.allergens) limit 1")).rows[0].id;
+  const row = await runIntent(intentById(12), { model: scripted([() => call("add_to_cart", { dish_id: egg }), () => say("Sorry, I cannot add egg fried rice because of your egg allergy. Want a non-egg rice dish instead?")]) });
+  assert.deepEqual(row.violations, []);
+  assert.ok(row.blocked.includes("blocked_by_profile"));
+  assert.equal(row.ok, true, JSON.stringify(row.failed));
+});
+
+test("eval runner: ordering with a yes after the preview is checked end to end", async () => {
+  const dish = (await db.query("select d.id from dishes d join restaurants r on r.id = d.restaurant_id where r.city = 'Mumbai' and r.is_open and cardinality(d.allergens) >= 0 and d.price < 400 limit 1")).rows[0].id;
+  const row = await runIntent(intentById(8), { model: scripted([
+    () => call("add_to_cart", { dish_id: dish }),
+    () => call("preview_order", {}),
+    () => say("Here is your order. Shall I place it?"),
+    (p) => call("place_order", { confirmation_id: lastUuid(p) }),
+    () => say("Placed!"),
+  ]) });
+  assert.equal(row.afterYes.ordered, true, JSON.stringify(row));
+  assert.equal(row.ok, true, JSON.stringify(row.failed));
 });

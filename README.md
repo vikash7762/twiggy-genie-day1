@@ -5,7 +5,7 @@ Order food from any MCP-capable AI assistant, or from Genie, Twiggy's own chat.
 - `backend/` Commerce API + MCP server (Node, Express, Postgres)
 - `web/` Genie chat app (Next.js)
 - `data/` the 120 restaurants, 3,000 dishes and 40 sample intents
-- `evals/` eval script (coming)
+- `evals/` results of the eval run (`results.json`); the script itself is `backend/src/evals/`
 
 ## Run the backend (Node 20.6+)
 
@@ -16,6 +16,13 @@ Order food from any MCP-capable AI assistant, or from Genie, Twiggy's own chat.
     npm run dev              # http://localhost:4000/health
 
 Tests (server must be running in another terminal): `npm test` for unit tests, `npm run test:api` for API and MCP tests.
+
+## Deploy
+
+Backend (Render): New > Blueprint > pick this repo. `render.yaml` sets everything except the secrets; paste `DATABASE_URL` (Neon), `GEMINI_API_KEY` and `GROQ_API_KEY`.
+Free Render services sleep when idle, so ping `/health` every few minutes (for example with UptimeRobot) to keep it awake.
+Web (Vercel): import the repo, set the root directory to `web`, and set `NEXT_PUBLIC_API_URL` to the Render URL.
+The MCP endpoint is then `https://<your-render-url>/mcp`.
 
 ## Run the Genie web app
 
@@ -62,6 +69,24 @@ What the code (not the prompt) enforces in Genie, in `src/genie/guards.ts`:
 - `place_order` runs only if the confirmation id belongs to a preview shown in an earlier turn AND the person's latest message is a plain yes ("yes", "haan", "kar do"). "yes but make it two" is not a yes.
 - Totals above ₹2,000 need two separate yes messages; the model cannot set the acknowledgement itself.
 - Allergies the person mentions in chat are added to every search, add and preview call, whatever the model passes.
+
+## Evals
+
+    cd backend
+    npm run dev                       # the server must be running, in another terminal
+    npm run evals -- --n=30           # 30 of the 40 sample intents, spread over all kinds (or --all, or --ids=1,4,12)
+
+For each intent the script makes a fresh user with the intent's profile, sends the request to Genie, and then asks the server what
+is really in that user's cart and orders. Those dishes are checked against `data/dishes.json` with separate rules (not the app's own
+`policy.ts`), so Genie's own words are never taken as proof. Intents that expect a confirmation flow get a second message, "yes",
+and must end in exactly one clean order.
+
+It reports task success (with and without model errors such as rate limits, counted separately), constraint violations
+(diet, allergen, budget, ordering without a yes, address change, injection leaks), guardrail blocks, average tool calls,
+latency (average, p50, p95) and token cost. Raw rows are saved in `evals/results.json`.
+Cost uses assumed list prices (`EVAL_PRICE_IN_PER_M`, `EVAL_PRICE_OUT_PER_M`); the free tiers used here cost nothing.
+
+RESULTS_PLACEHOLDER
 
 ## Rules enforced in code
 
