@@ -5,7 +5,7 @@ import { after, before, test } from "node:test";
 import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { db } from "../src/db.js";
-import { withFallback } from "../src/genie/model.js";
+import { withFallback, withoutThinking } from "../src/genie/model.js";
 import { runIntent } from "../src/evals/run.js";
 import { runGenie, type GenieEvent } from "../src/genie/agent.js";
 
@@ -157,4 +157,13 @@ test("eval runner: ordering with a yes after the preview is checked end to end",
   ]) });
   assert.equal(row.afterYes.ordered, true, JSON.stringify(row));
   assert.equal(row.ok, true, JSON.stringify(row.failed));
+});
+
+test("a model's <think> text never reaches the person", async () => {
+  const u = await newUser();
+  const model = withoutThinking(scripted([() => say("<think>the user wants food, let me plan</think>Here is a plan: tell me your mood.")]));
+  const { events } = await turn(u, [{ role: "user", content: "hi" }], model);
+  const text = events.filter((e) => e.type === "text").map((e: any) => e.delta).join("");
+  assert.ok(text.includes("Here is a plan"), text);
+  assert.ok(!/think|let me plan/i.test(text), text);
 });

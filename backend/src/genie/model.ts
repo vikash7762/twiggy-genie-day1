@@ -1,7 +1,7 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createGroq } from "@ai-sdk/groq";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { wrapLanguageModel, type LanguageModel } from "ai";
+import { extractReasoningMiddleware, wrapLanguageModel, type LanguageModel } from "ai";
 
 const ATTEMPT_SECONDS = 25; // a model that has not started answering by then counts as down
 
@@ -123,8 +123,13 @@ export function configuredModels(): { label: string; model: LanguageModel }[] {
   return ready;
 }
 
+/** Some models write their thinking inside <think> tags in the answer. Move it out so people never see it. */
+export function withoutThinking(model: LanguageModel): LanguageModel {
+  return wrapLanguageModel({ model: model as any, middleware: extractReasoningMiddleware({ tagName: "think" }) as any });
+}
+
 let built: LanguageModel | undefined;
 export function buildModel(): LanguageModel {
-  built ??= withFallback(configuredModels().map((m) => m.model));
+  built ??= withoutThinking(withFallback(configuredModels().map((m) => m.model)));
   return built;
 }
